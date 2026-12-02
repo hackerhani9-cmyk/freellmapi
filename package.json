@@ -40,5 +40,9 @@
     "better-sqlite3@12.10.0": true,
     "esbuild@0.28.2": true,
     "msw@2.14.6": true
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12",
+    "@netlify/server": "^0.1.6"
   }
 }

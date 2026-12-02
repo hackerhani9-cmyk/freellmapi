@@ -36,6 +36,25 @@ function backupIntervalMs(): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : DEFAULT_INTERVAL_MS;
 }
 
+const BLOBS_PREFIX = 'netlify-blobs:';
+
+/** `netlify-blobs:<store>/<key>` keeps the backup in Netlify Blobs — used when
+ *  the server runs on Netlify, where local disk is wiped on every scale-to-zero. */
+function parseBlobsTarget(target: string): { store: string; key: string } | null {
+  if (!target.startsWith(BLOBS_PREFIX)) return null;
+  const rest = target.slice(BLOBS_PREFIX.length);
+  const slash = rest.indexOf('/');
+  const store = slash === -1 ? rest : rest.slice(0, slash);
+  const key = slash === -1 ? 'freeapi.db.bak' : rest.slice(slash + 1);
+  if (!store || !key) throw new Error(`invalid Netlify Blobs backup target: ${target}`);
+  return { store, key };
+}
+
+async function blobsStore(name: string) {
+  const { getStore } = await import('@netlify/blobs');
+  return getStore({ name, consistency: 'strong' });
+}
+
 function isHttpTarget(target: string): boolean {
   return target.startsWith('https://') || target.startsWith('http://');
 }
@@ -157,6 +176,12 @@ function decodeHuggingFacePayload(raw: Buffer): Buffer {
 }
 
 async function readTarget(target: string): Promise<Buffer | null> {
+  const blobs = parseBlobsTarget(target);
+  if (blobs) {
+    const data = await (await blobsStore(blobs.store)).get(blobs.key, { type: 'arrayBuffer' });
+    return data ? Buffer.from(data) : null;
+  }
+
   if (isHttpTarget(target)) {
     const headers: Record<string, string> = {};
     const token = process.env.FREEAPI_DB_BACKUP_TOKEN?.trim();
@@ -173,6 +198,13 @@ async function readTarget(target: string): Promise<Buffer | null> {
 }
 
 async function writeTarget(target: string, payload: Buffer): Promise<void> {
+  const blobs = parseBlobsTarget(target);
+  if (blobs) {
+    const bytes = payload.buffer.slice(payload.byteOffset, payload.byteOffset + payload.byteLength) as ArrayBuffer;
+    await (await blobsStore(blobs.store)).set(blobs.key, bytes);
+    return;
+  }
+
   if (isHttpTarget(target)) {
     const token = process.env.FREEAPI_DB_BACKUP_TOKEN?.trim();
     const huggingFace = parseHuggingFaceTarget(target);
@@ -215,6 +247,9 @@ async function writeTarget(target: string, payload: Buffer): Promise<void> {
 // appears at the target later.
 let bootedWithoutBackup = false;
 let lastUploadedSha256: string | null = null;
+// Hash of the plaintext database last uploaded. The encrypted payload differs on
+// every run (random IV), so this is what lets an unchanged database skip upload.
+let lastUploadedPlainSha256: string | null = null;
 
 const sha256 = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('hex');
 
@@ -222,6 +257,7 @@ const sha256 = (buf: Buffer) => crypto.createHash('sha256').update(buf).digest('
 export function _resetDbBackupStateForTesting(): void {
   bootedWithoutBackup = false;
   lastUploadedSha256 = null;
+  lastUploadedPlainSha256 = null;
 }
 
 export async function restoreDbBackupIfNeeded(dbPath = getDefaultDbPath()): Promise<DbBackupResult> {
@@ -282,9 +318,12 @@ export async function backupDbNow(db: Db, dbPath = getDefaultDbPath()): Promise<
   }
 
   const plain = fs.readFileSync(dbPath);
+  const plainSha = sha256(plain);
+  if (plainSha === lastUploadedPlainSha256) return { ok: true, target, skipped: 'unchanged' };
   const payload = encryptBackup(gzipSync(plain));
   await writeTarget(target, payload);
   lastUploadedSha256 = sha256(payload);
+  lastUploadedPlainSha256 = plainSha;
   console.log(`[db-backup] uploaded ${plain.length} bytes to ${target}`);
   return { ok: true, target, bytes: plain.length };
 }

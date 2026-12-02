@@ -1,0 +1,66 @@
+[build]
+  command = "npm run build -w client"
+  publish = "client/dist"
+
+[build.environment]
+  # Netlify Server requires Node.js 24+ (overrides .nvmrc).
+  NODE_VERSION = "24"
+
+# The API (/api, /v1, /v1beta, /mcp, /livez, /readyz) runs on the Netlify
+# Server in netlify/server/index.mts. Static dashboard files are served by the
+# CDN; the dashboard's client-side routes below fall back to index.html.
+
+[[redirects]]
+  from = "/models"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/models/*"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/playground"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/keys"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/agents"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/fallback"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/analytics"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/logs"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/premium"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/test"
+  to = "/index.html"
+  status = 200
+
+[[redirects]]
+  from = "/health"
+  to = "/index.html"
+  status = 200
